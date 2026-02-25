@@ -18,9 +18,32 @@
   "commands": [
     {
       "name": "read-selection",
-      "title": "Read selection",
-      "description": "rapidly displays selected text one word at a time",
+      "title": "Read Selection",
+      "description": "RSVP speed-read whatever text you have selected",
       "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "defaultWpm",
+      "title": "Default WPM",
+      "description": "Default words per minute (100–800)",
+      "type": "textfield",
+      "default": "250",
+      "required": false
+    },
+    {
+      "name": "fontSize",
+      "title": "Display Size",
+      "description": "Size of the word display",
+      "type": "dropdown",
+      "default": "large",
+      "required": false,
+      "data": [
+        { "title": "Large", "value": "large" },
+        { "title": "Medium", "value": "medium" },
+        { "title": "Small", "value": "small" }
+      ]
     }
   ],
   "dependencies": {
