@@ -1,28 +1,26 @@
 /**
- * Story 1 — System text capture and centred native display
+ * Story 1 — System text capture and Swift overlay handoff
  *
  * "As a user, I want to focus on text anywhere on my OS and have it presented
  *  serially in the centre of the screen — not in a browser or separate app."
+ *
+ * The TypeScript layer captures text, tokenizes, and hands off to the Swift
+ * overlay via startReading(). These tests verify the handoff logic, error
+ * handling, and that no browser processes are spawned.
  */
 import React from "react";
-import { render, screen, act, waitFor } from "@testing-library/react";
+import { render, screen, act } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
 // Import mock controls (must come before importing the component)
 import { __setSelectedTextResult, __setPreferences } from "@raycast/api";
+import { __getStartReadingCalls, __resetStartReadingCalls } from "swift:ReadingMachine";
 
 import Command from "../read-selection";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Advance all pending timers by one tick and flush React state updates. */
-async function tickTimers() {
-  await act(async () => {
-    jest.advanceTimersByTime(1000);
-  });
-}
 
 /**
  * Flush microtasks (resolved promises) within an act() boundary.
@@ -31,7 +29,6 @@ async function tickTimers() {
  */
 async function flushPromises() {
   await act(async () => {
-    // Chain several microtask ticks to ensure React processes all pending state updates
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -49,7 +46,8 @@ function getMarkdown(): string {
 
 beforeEach(() => {
   jest.useFakeTimers();
-  __setPreferences({ defaultWpm: "250", fontSize: "large" });
+  __setPreferences({ defaultWpm: "250" });
+  __resetStartReadingCalls();
 });
 
 afterEach(() => {
@@ -57,24 +55,35 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe("Story 1 — System text capture and centred native display", () => {
+describe("Story 1 — System text capture and Swift overlay handoff", () => {
   // -----------------------------------------------------------------------
-  // 1. getSelectedText() returns text → RSVP session initialises
+  // 1. getSelectedText() returns text → hands off to Swift overlay
   // -----------------------------------------------------------------------
-  it("initialises an RSVP session when getSelectedText() returns text", async () => {
+  it("hands off tokenized words to Swift startReading when text is selected", async () => {
     __setSelectedTextResult(Promise.resolve("The quick brown fox jumps"));
 
     render(<Command />);
     await flushPromises();
 
-    const md = getMarkdown();
-    // Session should show word counter (word 1 of 5) confirming all words loaded
-    expect(md).toMatch(/word 1 of 5/);
-    // WPM indicator confirms playback is initialised
-    expect(md).toContain("WPM");
-    // Should not show an error
-    expect(md).not.toContain("Nothing to read");
-    expect(md).not.toContain("No text selected");
+    const calls = __getStartReadingCalls();
+    expect(calls.length).toBe(1);
+
+    const { wordsJSON, wpm } = calls[0];
+    const words = JSON.parse(wordsJSON);
+    expect(words).toEqual(["The", "quick", "brown", "fox", "jumps"]);
+    expect(wpm).toBe(250);
+  });
+
+  it("passes the configured WPM preference to Swift", async () => {
+    __setPreferences({ defaultWpm: "400" });
+    __setSelectedTextResult(Promise.resolve("some text here"));
+
+    render(<Command />);
+    await flushPromises();
+
+    const calls = __getStartReadingCalls();
+    expect(calls.length).toBe(1);
+    expect(calls[0].wpm).toBe(400);
   });
 
   // -----------------------------------------------------------------------
@@ -89,6 +98,9 @@ describe("Story 1 — System text capture and centred native display", () => {
     const md = getMarkdown();
     expect(md).toContain("Nothing to read");
     expect(md).toContain("no readable words");
+
+    // Should NOT have called Swift
+    expect(__getStartReadingCalls().length).toBe(0);
   });
 
   it("renders an error when getSelectedText() returns only whitespace", async () => {
@@ -99,6 +111,8 @@ describe("Story 1 — System text capture and centred native display", () => {
 
     const md = getMarkdown();
     expect(md).toContain("Nothing to read");
+
+    expect(__getStartReadingCalls().length).toBe(0);
   });
 
   // -----------------------------------------------------------------------
@@ -115,6 +129,8 @@ describe("Story 1 — System text capture and centred native display", () => {
     expect(md).toContain("Highlight some text");
     // The component should still be rendered (no crash)
     expect(screen.getByTestId("raycast-detail")).toBeInTheDocument();
+
+    expect(__getStartReadingCalls().length).toBe(0);
   });
 
   it("does not throw or crash when getSelectedText() rejects", async () => {
@@ -132,79 +148,24 @@ describe("Story 1 — System text capture and centred native display", () => {
   });
 
   // -----------------------------------------------------------------------
-  // 4. Words render one at a time in sequence at configured interval
+  // 4. Display uses Raycast Detail as fallback only (loading/error)
   // -----------------------------------------------------------------------
-  it("renders words one at a time advancing on each timer tick", async () => {
-    const sentence = "alpha beta gamma delta";
-    __setSelectedTextResult(Promise.resolve(sentence));
-
-    render(<Command />);
-    await flushPromises();
-
-    // First word — word counter should show "word 1 of 4"
-    expect(getMarkdown()).toMatch(/word 1 of 4/);
-
-    // Advance timer enough to move to second word
-    // At 250 WPM, base interval = 240ms; first word has ramp slowdown (~400ms)
-    await tickTimers();
-
-    expect(getMarkdown()).toMatch(/word 2 of 4/);
-
-    // Continue advancing
-    await tickTimers();
-    expect(getMarkdown()).toMatch(/word 3 of 4/);
-
-    await tickTimers();
-    expect(getMarkdown()).toMatch(/word 4 of 4/);
-  });
-
-  it("displays only one word at a time, not the full sentence", async () => {
-    __setSelectedTextResult(Promise.resolve("one two three"));
-
-    render(<Command />);
-    await flushPromises();
-
-    const md = getMarkdown();
-    // Should show the current word but NOT the others simultaneously
-    // The word appears split across ORP segments, but only one word's content
-    // should be present — not all words at once
-    expect(md).not.toContain("two");
-    expect(md).not.toContain("three");
-  });
-
-  // -----------------------------------------------------------------------
-  // 5. Display appears as a native floating Raycast window (Detail component)
-  // -----------------------------------------------------------------------
-  it("renders using Raycast's Detail component (native window layer)", async () => {
+  it("renders using Raycast's Detail component for loading/error states", async () => {
     __setSelectedTextResult(Promise.resolve("test text here"));
 
     render(<Command />);
-    await flushPromises();
 
-    // The component must use Raycast's <Detail> — our mock renders data-testid="raycast-detail"
+    // Before promises resolve, should show loading via Detail
     expect(screen.getByTestId("raycast-detail")).toBeInTheDocument();
-  });
-
-  it("does not use HTML, iframe, or WebView for display", async () => {
-    __setSelectedTextResult(Promise.resolve("native display test"));
-
-    render(<Command />);
-    await flushPromises();
-
     const md = getMarkdown();
-    // Must not contain HTML tags or iframe/webview indicators
-    expect(md).not.toMatch(/<html/i);
-    expect(md).not.toMatch(/<iframe/i);
-    expect(md).not.toMatch(/<webview/i);
-    expect(md).not.toMatch(/<body/i);
+    expect(md).toContain("Loading");
   });
 
   // -----------------------------------------------------------------------
-  // 6. No browser process is spawned
+  // 5. No browser process is spawned
   // -----------------------------------------------------------------------
   describe("no browser process is spawned", () => {
     it("source code does not import child_process or exec", async () => {
-      // Static analysis: read the source and verify no process-spawning imports
       const fs = require("fs");
       const path = require("path");
       const source = fs.readFileSync(path.resolve(__dirname, "../read-selection.tsx"), "utf-8");
@@ -222,10 +183,8 @@ describe("Story 1 — System text capture and centred native display", () => {
       const path = require("path");
       const source = fs.readFileSync(path.resolve(__dirname, "../read-selection.tsx"), "utf-8");
 
-      // No `open` command to launch browser
       expect(source).not.toMatch(/\bopen\s*\(\s*['"]http/);
       expect(source).not.toMatch(/\bopen\s*\(\s*['"]file:\/\//);
-      // No writing HTML to tmp
       expect(source).not.toMatch(/writeFileSync.*\.html/);
       expect(source).not.toMatch(/\/tmp\//);
     });
@@ -235,7 +194,6 @@ describe("Story 1 — System text capture and centred native display", () => {
       const path = require("path");
       const source = fs.readFileSync(path.resolve(__dirname, "../read-selection.tsx"), "utf-8");
 
-      // Raycast's `open` function opens URLs in default browser — must not be used
       const imports = source.match(/import\s*\{([^}]+)\}\s*from\s*['"]@raycast\/api['"]/);
       if (imports) {
         const importedNames = imports[1].split(",").map((s: string) => s.trim());
@@ -245,67 +203,25 @@ describe("Story 1 — System text capture and centred native display", () => {
   });
 
   // -----------------------------------------------------------------------
-  // 7. Window is dismissible with Escape without leaving orphan processes
+  // 6. No orphan processes or timers on the TS side
   // -----------------------------------------------------------------------
   it("does not spawn child processes that could become orphans", async () => {
     const fs = require("fs");
     const path = require("path");
     const source = fs.readFileSync(path.resolve(__dirname, "../read-selection.tsx"), "utf-8");
 
-    // No child_process usage at all
     expect(source).not.toMatch(/child_process/);
-    // No setInterval (only setTimeout with cleanup is acceptable)
+    // TS side should no longer use setInterval or setTimeout for playback
     expect(source).not.toMatch(/\bsetInterval\b/);
+    expect(source).not.toMatch(/\bsetTimeout\b/);
   });
 
-  it("cleans up timers on unmount (no orphan timers)", async () => {
-    const clearTimeoutSpy = jest.spyOn(global, "clearTimeout");
+  it("uses cancellation flag to prevent stale updates on unmount", async () => {
+    const fs = require("fs");
+    const path = require("path");
+    const source = fs.readFileSync(path.resolve(__dirname, "../read-selection.tsx"), "utf-8");
 
-    __setSelectedTextResult(Promise.resolve("word1 word2 word3 word4 word5"));
-
-    const { unmount } = render(<Command />);
-    await flushPromises();
-
-    // Playback should have started — there should be pending timers
-    const timersBefore = jest.getTimerCount();
-    expect(timersBefore).toBeGreaterThan(0);
-
-    const clearCountBefore = clearTimeoutSpy.mock.calls.length;
-
-    // Unmount the component (simulates Escape / window close)
-    act(() => {
-      unmount();
-    });
-
-    // clearTimeout must have been called during cleanup (effect teardown)
-    expect(clearTimeoutSpy.mock.calls.length).toBeGreaterThan(clearCountBefore);
-
-    // Timer count should have decreased — our playback timer was cleaned up
-    // (React may retain its own internal scheduling timer, so we check decrease, not zero)
-    expect(jest.getTimerCount()).toBeLessThan(timersBefore);
-
-    clearTimeoutSpy.mockRestore();
-  });
-
-  it("uses only setTimeout (not setInterval) for playback, with proper cleanup", async () => {
-    const setTimeoutSpy = jest.spyOn(global, "setTimeout");
-    const clearTimeoutSpy = jest.spyOn(global, "clearTimeout");
-
-    __setSelectedTextResult(Promise.resolve("one two three"));
-
-    const { unmount } = render(<Command />);
-    await flushPromises();
-
-    // setTimeout should have been called for the playback timer
-    const timeoutCalls = setTimeoutSpy.mock.calls.length;
-    expect(timeoutCalls).toBeGreaterThan(0);
-
-    unmount();
-
-    // clearTimeout should have been called on cleanup
-    expect(clearTimeoutSpy).toHaveBeenCalled();
-
-    setTimeoutSpy.mockRestore();
-    clearTimeoutSpy.mockRestore();
+    // The effect should have a cleanup function that sets a cancelled flag
+    expect(source).toMatch(/cancelled\s*=\s*true/);
   });
 });

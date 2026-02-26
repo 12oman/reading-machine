@@ -28,7 +28,7 @@ export function getSelectedText(): Promise<string> {
 // Preferences stub
 // ---------------------------------------------------------------------------
 
-let _preferences: Record<string, string> = { defaultWpm: "250", fontSize: "large" };
+let _preferences: Record<string, string> = { defaultWpm: "250" };
 
 export function __setPreferences(prefs: Record<string, string>) {
   _preferences = prefs;
@@ -36,6 +36,18 @@ export function __setPreferences(prefs: Record<string, string>) {
 
 export function getPreferenceValues<T>(): T {
   return _preferences as unknown as T;
+}
+
+// ---------------------------------------------------------------------------
+// Window lifecycle stubs
+// ---------------------------------------------------------------------------
+
+export async function closeMainWindow(): Promise<void> {
+  // no-op in tests
+}
+
+export async function showHUD(_message: string): Promise<void> {
+  // no-op in tests
 }
 
 // ---------------------------------------------------------------------------

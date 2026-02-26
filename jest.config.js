@@ -7,5 +7,6 @@ module.exports = {
   testMatch: ["**/__tests__/**/*.test.ts?(x)"],
   moduleNameMapper: {
     "^@raycast/api$": "<rootDir>/src/__mocks__/@raycast/api.tsx",
+    "^swift:ReadingMachine$": "<rootDir>/src/__mocks__/swift:ReadingMachine.ts",
   },
 };
