@@ -2,12 +2,11 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "reading-machine",
   "title": "Reading Machine",
-  "description": "RSVP speed reader. Select text, hit a shortcut, read one word at a time.",
+  "description": "RSVP speed reader with native overlay. Select text, hit a shortcut, read at speed in a typographically precise floating window.",
   "icon": "extension-icon.png",
   "author": "12oman",
   "platforms": [
-    "macOS",
-    "Windows"
+    "macOS"
   ],
   "categories": [
     "Productivity",
@@ -31,28 +30,6 @@
       "type": "textfield",
       "default": "250",
       "required": false
-    },
-    {
-      "name": "fontSize",
-      "title": "Display Size",
-      "description": "Size of the word display",
-      "type": "dropdown",
-      "default": "large",
-      "required": false,
-      "data": [
-        {
-          "title": "Large",
-          "value": "large"
-        },
-        {
-          "title": "Medium",
-          "value": "medium"
-        },
-        {
-          "title": "Small",
-          "value": "small"
-        }
-      ]
     }
   ],
   "dependencies": {
