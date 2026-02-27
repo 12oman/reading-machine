@@ -5,6 +5,9 @@ import PackageDescription
 let package = Package(
     name: "ReadingMachine",
     platforms: [.macOS(.v12)],
+    dependencies: [
+        .package(url: "https://github.com/raycast/extensions-swift-tools", from: "1.0.4"),
+    ],
     targets: [
         .executableTarget(
             name: "ReadingMachine",
